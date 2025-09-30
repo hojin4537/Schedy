@@ -1,6 +1,8 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
 
 import 'package:firebase_auth/firebase_auth.dart';
+import 'dart:io';
+import 'dart:convert';
 
 Future<void> saveTodo(DateTime date, String text, {String? categoryId}) async {
   print('=== saveTodo 호출 ===');
@@ -37,6 +39,126 @@ Future<void> saveTodo(DateTime date, String text, {String? categoryId}) async {
     print('할일 저장 실패: $e');
     print('에러 스택: ${StackTrace.current}');
     rethrow;
+  }
+}
+
+// 자연어 처리용 확장된 할일 저장 메서드
+Future<void> saveTodoExtended(
+  DateTime date,
+  String text, {
+  String? categoryId,
+  String? time,
+  String? memo,
+  String? repeat,
+}) async {
+  print('=== saveTodoExtended 호출 ===');
+  print('날짜: $date');
+  print('텍스트: $text');
+  print('카테고리 ID: $categoryId');
+  print('시간: $time');
+  print('메모: $memo');
+  print('반복: $repeat');
+
+  final firestore = FirebaseFirestore.instance;
+  final uid = FirebaseAuth.instance.currentUser?.uid;
+
+  if (uid == null) {
+    print('에러: 사용자가 로그인되지 않음');
+    throw Exception('사용자가 로그인되지 않았습니다.');
+  }
+
+  // 반복 할일인 경우 루틴으로 저장
+  if (repeat != null && repeat.isNotEmpty) {
+    print('반복 할일 감지: 루틴으로 저장 - $repeat');
+
+    // 반복 타입을 기존 루틴 시스템 형식으로 변환
+    String repeatType = _convertToRoutineRepeatType(repeat);
+
+    // 종료일을 1년 후로 설정
+    final endDate = DateTime(date.year + 1, date.month, date.day);
+
+    // 카테고리 정보 가져오기
+    String? categoryName;
+    int? categoryColor;
+    if (categoryId != null) {
+      try {
+        final categoryDoc = await firestore
+            .collection('categories')
+            .doc(categoryId)
+            .get();
+        if (categoryDoc.exists) {
+          final categoryData = categoryDoc.data()!;
+          categoryName = categoryData['name'] as String?;
+          categoryColor = categoryData['color'] as int?;
+        }
+      } catch (e) {
+        print('카테고리 정보 가져오기 실패: $e');
+      }
+    }
+
+    // 기존 루틴 시스템 사용
+    await saveRoutine(
+      title: text,
+      startDate: date.toIso8601String(),
+      categoryId: categoryId,
+      categoryName: categoryName,
+      categoryColor: categoryColor,
+      time: time,
+      repeatType: repeatType,
+      endDate: endDate.toIso8601String(),
+      originalRepeatPattern: repeat, // 자연어 원본 패턴 전달
+    );
+
+    print('루틴으로 저장 완료');
+    return;
+  }
+
+  // 단일 할일인 경우 기존 방식으로 저장
+  final todoData = {
+    'uid': uid,
+    'date': date.toIso8601String(),
+    'text': text,
+    'isDone': false,
+    'createdAt': Timestamp.now(),
+    'categoryId': categoryId,
+  };
+
+  // 추가 필드가 있는 경우에만 추가
+  if (time != null && time.isNotEmpty) {
+    todoData['time'] = time;
+  }
+  if (memo != null && memo.isNotEmpty) {
+    todoData['memo'] = memo;
+  }
+
+  print('저장할 데이터: $todoData');
+
+  try {
+    final docRef = await firestore.collection('todos').add(todoData);
+    print('확장된 할일 저장 성공! 문서 ID: ${docRef.id}');
+  } catch (e) {
+    print('확장된 할일 저장 실패: $e');
+    print('에러 스택: ${StackTrace.current}');
+    rethrow;
+  }
+}
+
+// 자연어 반복 패턴을 루틴 반복 타입으로 변환
+String _convertToRoutineRepeatType(String repeatPattern) {
+  if (repeatPattern.contains('매일')) {
+    return '매일';
+  } else if (repeatPattern.contains('매주')) {
+    return '매주';
+  } else if (repeatPattern.contains('격주')) {
+    return '격주';
+  } else if (repeatPattern.contains('매달') || repeatPattern.contains('매월')) {
+    return '매달';
+  } else if (repeatPattern.contains('매년')) {
+    return '매년';
+  } else if (repeatPattern.contains('3일마다') || repeatPattern.contains('3일마다')) {
+    return '매일'; // 3일마다는 매일로 처리 (기존 시스템 제한)
+  } else {
+    return '매주'; // 기본값
   }
 }
 
@@ -133,6 +255,10 @@ List<DateTime> _generateRepeatDates(
   // end가 null이면 무한 반복으로 처리
   final isInfinite = end == null;
 
+  // 반복 패턴 파싱
+  final repeatPattern = _parseRepeatPattern(repeat);
+  print('파싱된 반복 패턴: $repeatPattern'); // 디버깅용 로그
+
   if (isInfinite) {
     // 무한 반복: 3개월치 일정 생성
     final maxDate = currentDate.add(Duration(days: 90));
@@ -142,31 +268,7 @@ List<DateTime> _generateRepeatDates(
       dates.add(currentDate);
       print('Added infinite date: $currentDate'); // 디버깅용 로그
 
-      switch (repeat) {
-        case "매주":
-          currentDate = currentDate.add(Duration(days: 7));
-          break;
-        case "격주":
-          currentDate = currentDate.add(Duration(days: 14));
-          break;
-        case "매월":
-          currentDate = DateTime(
-            currentDate.year,
-            currentDate.month + 1,
-            currentDate.day,
-          );
-          break;
-        case "매년":
-          currentDate = DateTime(
-            currentDate.year + 1,
-            currentDate.month,
-            currentDate.day,
-          );
-          break;
-        default:
-          currentDate = currentDate.add(Duration(days: 1));
-          break;
-      }
+      currentDate = _getNextDate(currentDate, repeatPattern);
     }
   } else {
     // 유한 반복: 지정된 종료일까지
@@ -177,36 +279,91 @@ List<DateTime> _generateRepeatDates(
       dates.add(currentDate);
       print('Added finite date: $currentDate'); // 디버깅용 로그
 
-      switch (repeat) {
-        case "매주":
-          currentDate = currentDate.add(Duration(days: 7));
-          break;
-        case "격주":
-          currentDate = currentDate.add(Duration(days: 14));
-          break;
-        case "매월":
-          currentDate = DateTime(
-            currentDate.year,
-            currentDate.month + 1,
-            currentDate.day,
-          );
-          break;
-        case "매년":
-          currentDate = DateTime(
-            currentDate.year + 1,
-            currentDate.month,
-            currentDate.day,
-          );
-          break;
-        default:
-          currentDate = currentDate.add(Duration(days: 1));
-          break;
-      }
+      currentDate = _getNextDate(currentDate, repeatPattern);
     }
   }
 
   print('Total dates generated: ${dates.length}'); // 디버깅용 로그
   return dates;
+}
+
+/// 반복 패턴을 파싱하여 구조화된 정보로 변환
+Map<String, dynamic> _parseRepeatPattern(String repeat) {
+  if (repeat.contains('매주')) {
+    // 요일 추출
+    final weekdays = ['월요일', '화요일', '수요일', '목요일', '금요일', '토요일', '일요일'];
+    for (int i = 0; i < weekdays.length; i++) {
+      if (repeat.contains(weekdays[i])) {
+        return {
+          'type': 'weekly',
+          'weekday': i + 1, // 1=월요일, 2=화요일, ..., 7=일요일
+          'interval': 1, // 매주
+        };
+      }
+    }
+    // 요일이 명시되지 않은 경우
+    return {'type': 'weekly', 'weekday': null, 'interval': 1};
+  } else if (repeat.contains('격주')) {
+    return {'type': 'weekly', 'weekday': null, 'interval': 2};
+  } else if (repeat.contains('매일')) {
+    return {'type': 'daily', 'interval': 1};
+  } else if (repeat.contains('매월')) {
+    return {'type': 'monthly', 'interval': 1};
+  } else if (repeat.contains('매년')) {
+    return {'type': 'yearly', 'interval': 1};
+  }
+
+  // 기본값: 매일
+  return {'type': 'daily', 'interval': 1};
+}
+
+/// 다음 날짜를 계산
+DateTime _getNextDate(DateTime currentDate, Map<String, dynamic> pattern) {
+  switch (pattern['type']) {
+    case 'weekly':
+      if (pattern['weekday'] != null) {
+        // 특정 요일로 이동
+        final targetWeekday = pattern['weekday'] as int;
+        final currentWeekday = currentDate.weekday;
+
+        if (currentWeekday == targetWeekday) {
+          // 현재 날짜가 목표 요일이면 다음 주로 이동
+          return currentDate.add(
+            Duration(days: 7 * (pattern['interval'] as int)),
+          );
+        } else {
+          // 목표 요일까지 이동
+          int daysToAdd = targetWeekday - currentWeekday;
+          if (daysToAdd <= 0) daysToAdd += 7;
+          return currentDate.add(Duration(days: daysToAdd));
+        }
+      } else {
+        // 요일 무관하게 주 단위로 이동
+        return currentDate.add(
+          Duration(days: 7 * (pattern['interval'] as int)),
+        );
+      }
+
+    case 'daily':
+      return currentDate.add(Duration(days: pattern['interval'] as int));
+
+    case 'monthly':
+      return DateTime(
+        currentDate.year,
+        currentDate.month + (pattern['interval'] as int),
+        currentDate.day,
+      );
+
+    case 'yearly':
+      return DateTime(
+        currentDate.year + (pattern['interval'] as int),
+        currentDate.month,
+        currentDate.day,
+      );
+
+    default:
+      return currentDate.add(Duration(days: 1));
+  }
 }
 
 // 반복 일정 활성화/비활성화 함수
@@ -464,6 +621,7 @@ Future<void> saveRoutine({
   String? time,
   required String repeatType,
   String? endDate, // 종료일 추가
+  String? originalRepeatPattern, // 자연어 원본 패턴 추가
 }) async {
   final firestore = FirebaseFirestore.instance;
   final uid = FirebaseAuth.instance.currentUser?.uid;
@@ -473,6 +631,40 @@ Future<void> saveRoutine({
   }
 
   try {
+    // 요일 정보 추출 및 설정
+    List<String>? weekdays;
+    Map<String, String>? weekdayTimes;
+
+    if (originalRepeatPattern != null) {
+      // 자연어 패턴에서 요일 정보 추출
+      if (originalRepeatPattern.contains('요일')) {
+        final weekdayMap = {
+          '월요일': '월',
+          '화요일': '화',
+          '수요일': '수',
+          '목요일': '목',
+          '금요일': '금',
+          '토요일': '토',
+          '일요일': '일',
+        };
+
+        for (final entry in weekdayMap.entries) {
+          if (originalRepeatPattern.contains(entry.key)) {
+            weekdays = [entry.value];
+            break;
+          }
+        }
+
+        // 요일별 시간 설정 (time이 있으면)
+        if (weekdays != null && time != null) {
+          weekdayTimes = {};
+          for (final weekday in weekdays) {
+            weekdayTimes[weekday] = time;
+          }
+        }
+      }
+    }
+
     // 루틴 메타데이터 저장
     final routineData = {
       'uid': uid,
@@ -486,6 +678,11 @@ Future<void> saveRoutine({
       'endDate': endDate, // 종료일 저장
       'isActive': true,
       'createdAt': Timestamp.now(),
+      // 요일 정보 추가
+      'weekdays': weekdays,
+      'weekdayTimes': weekdayTimes,
+      // 자연어 원본 패턴 저장 (디버깅용)
+      'originalRepeatPattern': originalRepeatPattern,
     };
 
     final routineDoc = await firestore.collection('routines').add(routineData);
@@ -501,6 +698,7 @@ Future<void> saveRoutine({
       startDateTime,
       endDateToUse,
       repeatType,
+      weekdays, // 요일 정보 전달
     );
 
     // 각 날짜에 할일 생성
@@ -526,6 +724,8 @@ Future<void> saveRoutine({
     }
 
     print('루틴이 성공적으로 저장되었습니다. 생성된 할일 수: ${dates.length}');
+    print('요일 정보: $weekdays');
+    print('요일별 시간: $weekdayTimes');
   } catch (e) {
     print('루틴 저장 중 오류 발생: $e');
     throw Exception('루틴 저장에 실패했습니다: $e');
@@ -537,8 +737,10 @@ List<DateTime> _generateRoutineDates(
   DateTime start,
   DateTime end,
   String repeatType,
+  List<String>? weekdays, // 요일 정보 추가
 ) {
   print('Generating routine dates for repeat: $repeatType');
+  print('Weekdays: $weekdays');
   List<DateTime> dates = [];
 
   DateTime currentDate = DateTime(start.year, start.month, start.day);
@@ -547,8 +749,20 @@ List<DateTime> _generateRoutineDates(
   print('Start date: $currentDate, End date: $endDate');
 
   while (!currentDate.isAfter(endDate)) {
-    dates.add(currentDate);
-    print('Added routine date: $currentDate');
+    // 요일이 지정된 경우 해당 요일만 추가
+    if (weekdays != null && weekdays.isNotEmpty) {
+      final weekdayNames = ['월', '화', '수', '목', '금', '토', '일'];
+      final currentWeekday = weekdayNames[currentDate.weekday - 1];
+
+      if (weekdays.contains(currentWeekday)) {
+        dates.add(currentDate);
+        print('Added weekday routine date: $currentDate ($currentWeekday)');
+      }
+    } else {
+      // 요일이 지정되지 않은 경우 모든 날짜 추가
+      dates.add(currentDate);
+      print('Added routine date: $currentDate');
+    }
 
     switch (repeatType) {
       case "매일":
@@ -657,6 +871,7 @@ Future<void> generateMoreRoutineTodos(String routineId) async {
       lastDate.add(Duration(days: 1)),
       endDate,
       repeatType,
+      routineData['weekdays'] as List<String>?, // 요일 정보 전달
     );
 
     // 각 날짜에 할일 생성
@@ -685,5 +900,96 @@ Future<void> generateMoreRoutineTodos(String routineId) async {
   } catch (e) {
     print('추가 루틴 할일 생성 중 오류 발생: $e');
     throw Exception('추가 루틴 할일 생성에 실패했습니다: $e');
+  }
+}
+
+// 캘린더 이미지 저장 (Firestore에 Base64로 저장)
+Future<String> saveCalendarImage(DateTime date, File imageFile) async {
+  final firestore = FirebaseFirestore.instance;
+  final uid = FirebaseAuth.instance.currentUser?.uid;
+
+  if (uid == null) {
+    throw Exception('사용자가 로그인되지 않았습니다.');
+  }
+
+  try {
+    print('이미지를 Base64로 인코딩 시작');
+
+    // 이미지 파일을 Base64로 인코딩
+    final bytes = await imageFile.readAsBytes();
+    final base64String = base64Encode(bytes);
+    print('Base64 인코딩 완료: ${base64String.length} characters');
+
+    // Firestore에 이미지 데이터 저장
+    await firestore
+        .collection('calendar_images')
+        .doc('${uid}_${date.year}_${date.month.toString().padLeft(2, '0')}')
+        .set({
+          'uid': uid,
+          'date': '${date.year}_${date.month.toString().padLeft(2, '0')}',
+          'imageData': base64String,
+          'imageType': 'base64',
+          'uploadedAt': Timestamp.now(),
+        });
+
+    print('Firestore에 이미지 저장 완료');
+
+    // Base64 문자열을 반환 (URL 대신)
+    return base64String;
+  } catch (e) {
+    print('캘린더 이미지 저장 실패: $e');
+    throw Exception('캘린더 이미지 저장에 실패했습니다: $e');
+  }
+}
+
+// 캘린더 이미지 로드 (Base64 데이터 반환)
+Future<String?> getCalendarImage(DateTime date) async {
+  final firestore = FirebaseFirestore.instance;
+  final uid = FirebaseAuth.instance.currentUser?.uid;
+
+  if (uid == null) {
+    return null;
+  }
+
+  try {
+    final doc = await firestore
+        .collection('calendar_images')
+        .doc('${uid}_${date.year}_${date.month.toString().padLeft(2, '0')}')
+        .get();
+
+    if (doc.exists) {
+      final imageData = doc.data()?['imageData'];
+      if (imageData != null) {
+        print('Base64 이미지 데이터 로드 성공: ${imageData.length} characters');
+        return imageData;
+      }
+    }
+    print('저장된 이미지 데이터 없음');
+    return null;
+  } catch (e) {
+    print('캘린더 이미지 로드 실패: $e');
+    return null;
+  }
+}
+
+// 캘린더 이미지 삭제 (Base64 데이터 삭제)
+Future<void> deleteCalendarImage(DateTime date) async {
+  final firestore = FirebaseFirestore.instance;
+  final uid = FirebaseAuth.instance.currentUser?.uid;
+
+  if (uid == null) {
+    throw Exception('사용자가 로그인되지 않았습니다.');
+  }
+
+  try {
+    // Firestore에서 이미지 데이터 삭제
+    await firestore
+        .collection('calendar_images')
+        .doc('${uid}_${date.year}_${date.month.toString().padLeft(2, '0')}')
+        .delete();
+
+    print('캘린더 이미지 삭제 성공');
+  } catch (e) {
+    print('캘린더 이미지 삭제 실패: $e');
   }
 }
