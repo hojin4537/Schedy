@@ -16,7 +16,7 @@ publish_to: "none" # Remove this line if you wish to publish to pub.dev
 # https://developer.apple.com/library/archive/documentation/General/Reference/InfoPlistKeyReference/Articles/CoreFoundationKeys.html
 # In Windows, build-name is used as the major, minor, and patch parts
 # of the product and file versions while build-number is used as the build suffix.
-version: 1.0.0+6
+version: 1.0.9+18
 
 
 environment:
@@ -35,33 +35,36 @@ dependencies:
   table_calendar: ^3.2.0
   # The following adds the Cupertino Icons font to your application.
   # Use with the CupertinoIcons class for iOS style icons.
-  cupertino_icons: ^1.0.8
+  cupertino_icons: ^1.0.2
   flutter_localizations:
     sdk: flutter
   flutter_svg: ^2.0.0
-  shared_preferences: ^2.0.0
+  shared_preferences: ^2.2.2
   http: ^1.1.0
-  google_generative_ai: ^0.2.0
+  google_generative_ai: ^0.4.7  # Gemini AI API
   uuid: ^4.4.2
-  firebase_core: ^3.10.0
-  cloud_firestore: ^5.6.11
-  firebase_auth: ^5.6.2
-  google_sign_in: ^6.2.1
-  firebase_storage: ^12.3.6
-  image_picker: ^1.1.2
+  firebase_core: ^4.0.0
+  cloud_firestore: ^6.0.0
+  firebase_auth: ^6.0.1
+  google_sign_in: ^6.2.2
+  firebase_storage: ^13.0.0
+  image_picker: ^1.0.4
+  path_provider: ^2.1.2
+  cached_network_image: ^3.3.1
+  image: ^4.1.7
 
 dev_dependencies:
   flutter_test:
     sdk: flutter
   flutter_native_splash: ^2.4.0
-  flutter_launcher_icons: ^0.13.1
+  flutter_launcher_icons: ^0.14.4
 
   # The "flutter_lints" package below contains a set of recommended lints to
   # encourage good coding practices. The lint set provided by the package is
   # activated in the `analysis_options.yaml` file located at the root of your
   # package. See that file for information about deactivating specific lint
   # rules and activating additional ones.
-  flutter_lints: ^5.0.0
+  flutter_lints: ^6.0.0
 
 # For information on the generic Dart part of this file, see the
 # following page: https://dart.dev/tools/pub/pubspec
@@ -70,13 +73,11 @@ dev_dependencies:
 flutter:
   assets:
     - assets/
-    - assets/icons/search.svg
-    - assets/icons/more_horiz_icon.svg
-    - assets/icons/settings_icon.svg
-    - assets/Schedge_icon2.png
-    - assets/Schedge_icon3.png
-    - assets/appicon/s_logo_appicon.png
-    - assets/splash/s_logo.png
+    - assets/icons/
+
+
+
+
     
   # The following line ensures that the Material Icons font is
   # included with your application, so that you can use the icons in
@@ -98,65 +99,45 @@ flutter:
   # in this "flutter" section. Each entry in this list should have a
   # "family" key with the font family name, and a "fonts" key with a
   # list giving the asset and other descriptors for the font. For
-  # example:
   fonts:
-    - family: PoorStory
+    - family: Pretendard
       fonts:
-        - asset: fonts/PoorStory-Regular.ttf
-    - family: GothicA1
-      fonts:
-        - asset: fonts/Gothic_A1/GothicA1-Regular.ttf
-          weight: 400
-        - asset: fonts/Gothic_A1/GothicA1-Bold.ttf
-          weight: 700
-        - asset: fonts/Gothic_A1/GothicA1-ExtraBold.ttf
-          weight: 800
-    - family: FiraSans
-      fonts:
-        - asset: fonts/Fira_Sans/FiraSans-Thin.ttf
+        - asset: fonts/Pretendard/Pretendard-Thin.otf
           weight: 100
-        - asset: fonts/Fira_Sans/FiraSans-ThinItalic.ttf
-          weight: 100
-          style: italic
-        - asset: fonts/Fira_Sans/FiraSans-ExtraLight.ttf
+        - asset: fonts/Pretendard/Pretendard-ExtraLight.otf
           weight: 200
-        - asset: fonts/Fira_Sans/FiraSans-ExtraLightItalic.ttf
-          weight: 200
-          style: italic
-        - asset: fonts/Fira_Sans/FiraSans-Light.ttf
+        - asset: fonts/Pretendard/Pretendard-Light.otf
           weight: 300
-        - asset: fonts/Fira_Sans/FiraSans-LightItalic.ttf
-          weight: 300
-          style: italic
-        - asset: fonts/Fira_Sans/FiraSans-Regular.ttf
+        - asset: fonts/Pretendard/Pretendard-Regular.otf
           weight: 400
-        - asset: fonts/Fira_Sans/FiraSans-Italic.ttf
+        - asset: fonts/Pretendard/Pretendard-Medium.otf
+          weight: 500
+        - asset: fonts/Pretendard/Pretendard-SemiBold.otf
+          weight: 600
+        - asset: fonts/Pretendard/Pretendard-Bold.otf
+          weight: 700
+        - asset: fonts/Pretendard/Pretendard-ExtraBold.otf
+          weight: 800
+        - asset: fonts/Pretendard/Pretendard-Black.otf
+          weight: 900
+    - family: Noto Sans KR
+      fonts:
+        - asset: fonts/Noto_Sans_KR/static/NotoSansKR-Black.ttf
+          weight: 900
+        - asset: fonts/Noto_Sans_KR/static/NotoSansKR-ExtraBold.ttf
+          weight: 800
+        - asset: fonts/Noto_Sans_KR/static/NotoSansKR-Bold.ttf
+          weight: 700
+        - asset: fonts/Noto_Sans_KR/static/NotoSansKR-SemiBold.ttf
+          weight: 600
+        - asset: fonts/Noto_Sans_KR/static/NotoSansKR-Medium.ttf
+          weight: 500
+        - asset: fonts/Noto_Sans_KR/static/NotoSansKR-Regular.ttf
           weight: 400
-          style: italic
-        - asset: fonts/Fira_Sans/FiraSans-Medium.ttf
-          weight: 500
-        - asset: fonts/Fira_Sans/FiraSans-MediumItalic.ttf
-          weight: 500
-          style: italic
-        - asset: fonts/Fira_Sans/FiraSans-SemiBold.ttf
-          weight: 600
-        - asset: fonts/Fira_Sans/FiraSans-SemiBoldItalic.ttf
-          weight: 600
-          style: italic
-        - asset: fonts/Fira_Sans/FiraSans-Bold.ttf
-          weight: 700
-        - asset: fonts/Fira_Sans/FiraSans-BoldItalic.ttf
-          weight: 700
-          style: italic
-        - asset: fonts/Fira_Sans/FiraSans-ExtraBold.ttf
-          weight: 800
-        - asset: fonts/Fira_Sans/FiraSans-ExtraBoldItalic.ttf
-          weight: 800
-          style: italic
-        - asset: fonts/Fira_Sans/FiraSans-Black.ttf
-          weight: 900
-        - asset: fonts/Fira_Sans/FiraSans-BlackItalic.ttf
-          weight: 900
+    - family: PlayfairDisplay
+      fonts:
+        - asset: fonts/Playfair_Display/PlayfairDisplay-VariableFont_wght.ttf
+        - asset: fonts/Playfair_Display/PlayfairDisplay-Italic-VariableFont_wght.ttf
           style: italic
 
   #       - asset: fonts/Schyler-Italic.ttf
@@ -172,9 +153,10 @@ flutter:
 
 flutter_native_splash:
   color: "#ffffff"
-  image: assets/splash/s_logo.png
+  image: assets/appicon/splash_icon.png
+  ios_content_mode: center
   android_12:
-    image: assets/splash/s_logo.png
+    image: assets/appicon/splash_icon.png
     color: "#ffffff"
   web: false
 
