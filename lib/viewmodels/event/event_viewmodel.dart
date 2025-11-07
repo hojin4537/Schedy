@@ -30,6 +30,9 @@ class EventViewModel extends ChangeNotifier {
   }
 
   Future<void> saveFromResult(Map<String, dynamic> result) async {
+    // Debug: incoming result
+    // ignore: avoid_print
+    print('[EventViewModel] saveFromResult input: ' + result.toString());
     final model = EventSaveRequestModel(
       title: result['title'],
       memo: result['memo'],
@@ -42,6 +45,11 @@ class EventViewModel extends ChangeNotifier {
       categoryColor: result['categoryColor'],
       allDay: result['allDay'] == true,
       hasTime: result['hasTime'] == true,
+    );
+
+    // Debug: model before savePlan
+    print(
+      '[EventViewModel] model.start=${model.start}, model.end=${model.end}, allDay=${model.allDay}, hasTime=${model.hasTime}',
     );
 
     await savePlan(

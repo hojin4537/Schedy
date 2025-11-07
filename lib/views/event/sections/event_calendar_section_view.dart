@@ -1,6 +1,8 @@
-import 'package:flutter/material.dart';
+import 'dart:math';
+
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
+import 'package:flutter/material.dart';
 
 class PlanCalendarSection extends StatefulWidget {
   final DateTime focusedDay;
@@ -21,28 +23,6 @@ class PlanCalendarSection extends StatefulWidget {
 }
 
 class _PlanCalendarSectionState extends State<PlanCalendarSection> {
-  int _computeEventSpanDays(Map<String, dynamic> event) {
-    // 반복 일정(dates 리스트)은 단일 일 이벤트로 취급
-    if (event['dates'] != null) {
-      return 1;
-    }
-
-    final String? startStr = event['start'];
-    final String? endStr = event['end'];
-    final DateTime? start = startStr != null
-        ? DateTime.tryParse(startStr)
-        : null;
-    final DateTime? end = endStr != null ? DateTime.tryParse(endStr) : null;
-
-    if (start == null || end == null) {
-      return 1;
-    }
-
-    final DateTime startOnly = DateTime(start.year, start.month, start.day);
-    final DateTime endOnly = DateTime(end.year, end.month, end.day);
-    return endOnly.difference(startOnly).inDays + 1;
-  }
-
   DateTime _extractCreatedAt(Map<String, dynamic> event) {
     final dynamic value = event['createdAt'];
     if (value == null) {
@@ -175,30 +155,24 @@ class _PlanCalendarSectionState extends State<PlanCalendarSection> {
     );
   }
 
-  // Weekend color helpers (matching TodoCalendarSection)
-  bool _isWeekendLabelForDayCell(String day) {
-    final date = DateTime(
-      widget.focusedDay.year,
-      widget.focusedDay.month,
-      int.tryParse(day) ?? 1,
-    );
-    final weekday = date.weekday; // 1=Mon ... 7=Sun
-    return weekday == DateTime.saturday || weekday == DateTime.sunday;
-  }
-
-  Color weekendColorForDayCell(String day) {
-    final date = DateTime(
-      widget.focusedDay.year,
-      widget.focusedDay.month,
-      int.tryParse(day) ?? 1,
-    );
-    if (date.weekday == DateTime.sunday) return const Color(0xFFE5484D);
-    if (date.weekday == DateTime.saturday) return const Color(0xFF3A7DFF);
-    return Colors.black;
-  }
-
   Widget _buildCalendarGrid() {
-    return Container(child: Column(children: _buildCalendarRows()));
+    final weeks = _generateCalendarWeeks();
+    return StreamBuilder<QuerySnapshot>(
+      stream: FirebaseFirestore.instance
+          .collection('plans')
+          .where('uid', isEqualTo: FirebaseAuth.instance.currentUser?.uid)
+          .orderBy('start')
+          .snapshots(),
+      builder: (context, snapshot) {
+        final docs = snapshot.data?.docs ?? [];
+        final events = docs
+            .map((doc) => doc.data() as Map<String, dynamic>)
+            .toList();
+        return Column(
+          children: weeks.map((week) => _buildWeekRow(week, events)).toList(),
+        );
+      },
+    );
   }
 
   Widget _buildCalendarHeader() {
@@ -277,7 +251,7 @@ class _PlanCalendarSectionState extends State<PlanCalendarSection> {
     );
   }
 
-  List<Widget> _buildCalendarRows() {
+  List<List<_CalendarDayCell>> _generateCalendarWeeks() {
     final firstDayOfMonth = DateTime(
       widget.focusedDay.year,
       widget.focusedDay.month,
@@ -292,35 +266,42 @@ class _PlanCalendarSectionState extends State<PlanCalendarSection> {
     final daysInMonth = lastDayOfMonth.day;
     final today = DateTime.now();
 
-    List<Widget> rows = [];
+    final List<List<_CalendarDayCell>> weeks = [];
 
     // Previous month days
     final int mondayAlignedOffset = (firstWeekday + 6) % 7;
-    List<Widget> currentWeek = [];
+    List<_CalendarDayCell> currentWeek = [];
+    final DateTime prevMonthLastDay = DateTime(
+      widget.focusedDay.year,
+      widget.focusedDay.month,
+      0,
+    );
 
     for (int i = 0; i < mondayAlignedOffset; i++) {
-      final day =
-          DateTime(widget.focusedDay.year, widget.focusedDay.month, 0).day -
-          mondayAlignedOffset +
-          i +
-          1;
-      currentWeek.add(_buildCalendarDay(day.toString(), isCurrentMonth: false));
+      final int day = prevMonthLastDay.day - mondayAlignedOffset + i + 1;
+      final date = DateTime(prevMonthLastDay.year, prevMonthLastDay.month, day);
+      currentWeek.add(_buildCalendarDayCell(date, isCurrentMonth: false));
     }
 
     // Current month days
     for (int day = 1; day <= daysInMonth; day++) {
-      final isToday =
+      final date = DateTime(
+        widget.focusedDay.year,
+        widget.focusedDay.month,
+        day,
+      );
+      final bool isToday =
           today.day == day &&
           today.month == widget.focusedDay.month &&
           today.year == widget.focusedDay.year;
-      final isSelected =
+      final bool isSelected =
           widget.selectedDay?.day == day &&
           widget.selectedDay?.month == widget.focusedDay.month &&
           widget.selectedDay?.year == widget.focusedDay.year;
 
       currentWeek.add(
-        _buildCalendarDay(
-          day.toString(),
+        _buildCalendarDayCell(
+          date,
           isCurrentMonth: true,
           isToday: isToday,
           isSelected: isSelected,
@@ -328,51 +309,54 @@ class _PlanCalendarSectionState extends State<PlanCalendarSection> {
       );
 
       if (currentWeek.length == 7) {
-        rows.add(_buildWeekRow(currentWeek));
+        weeks.add(currentWeek);
         currentWeek = [];
 
-        // 최대 5줄로 제한
-        if (rows.length >= 5) {
+        if (weeks.length >= 5) {
           break;
         }
       }
     }
 
     // Next month days (5줄 제한 내에서만)
-    if (rows.length < 5) {
+    if (weeks.length < 5) {
       int nextMonthDay = 1;
-      while (currentWeek.length < 7 && rows.length < 5) {
-        currentWeek.add(
-          _buildCalendarDay(nextMonthDay.toString(), isCurrentMonth: false),
-        );
-        nextMonthDay++;
+      final DateTime nextMonth = DateTime(
+        widget.focusedDay.year,
+        widget.focusedDay.month + 1,
+        1,
+      );
+      while (currentWeek.length < 7) {
+        final date = DateTime(nextMonth.year, nextMonth.month, nextMonthDay++);
+        currentWeek.add(_buildCalendarDayCell(date, isCurrentMonth: false));
       }
       if (currentWeek.isNotEmpty) {
-        rows.add(_buildWeekRow(currentWeek));
+        weeks.add(currentWeek);
+      }
+      currentWeek = [];
+
+      while (weeks.length < 5) {
+        final List<_CalendarDayCell> additionalWeek = [];
+        for (int i = 0; i < 7; i++) {
+          final date = DateTime(
+            nextMonth.year,
+            nextMonth.month,
+            nextMonthDay++,
+          );
+          additionalWeek.add(
+            _buildCalendarDayCell(date, isCurrentMonth: false),
+          );
+        }
+        weeks.add(additionalWeek);
       }
     }
 
-    return rows;
+    return weeks;
   }
 
-  Widget _buildWeekRow(List<Widget> days) {
-    return Row(
-      children: days
-          .map(
-            (day) => Expanded(
-              child: Padding(
-                padding: EdgeInsets.symmetric(horizontal: 1),
-                child: day,
-              ),
-            ),
-          )
-          .toList(),
-    );
-  }
-
-  Widget _buildCalendarDay(
-    String day, {
-    bool isCurrentMonth = true,
+  _CalendarDayCell _buildCalendarDayCell(
+    DateTime date, {
+    required bool isCurrentMonth,
     bool isToday = false,
     bool isSelected = false,
   }) {
@@ -383,36 +367,35 @@ class _PlanCalendarSectionState extends State<PlanCalendarSection> {
       textColor = Colors.white;
       fontWeight = FontWeight.w400;
     } else if (isToday) {
-      textColor = Colors.white; // 회색 배경 위 가독성 유지
+      textColor = Colors.white;
       fontWeight = FontWeight.w500;
     } else if (isCurrentMonth) {
-      // 주말 색상 반영
-      final bool isWeekend = _isWeekendLabelForDayCell(day);
-      textColor = isWeekend ? weekendColorForDayCell(day) : Colors.black;
+      if (date.weekday == DateTime.sunday) {
+        textColor = const Color(0xFFE5484D);
+      } else if (date.weekday == DateTime.saturday) {
+        textColor = const Color(0xFF3A7DFF);
+      } else {
+        textColor = Colors.black;
+      }
       fontWeight = FontWeight.w400;
     } else {
       textColor = Colors.grey[300]!;
       fontWeight = FontWeight.w400;
     }
 
-    return GestureDetector(
+    final Widget child = GestureDetector(
       onTap: () {
         if (isCurrentMonth) {
-          final selectedDate = DateTime(
-            widget.focusedDay.year,
-            widget.focusedDay.month,
-            int.parse(day),
-          );
-          widget.onDaySelected(selectedDate);
+          widget.onDaySelected(date);
         }
       },
       child: Container(
         width: double.infinity,
-        height: 74, // 요청 사양: 날짜 셀 높이 70
+        height: 74,
         color: Colors.transparent,
         child: Stack(
+          clipBehavior: Clip.none,
           children: [
-            // 날짜 표시 (투두 캘린더와 동일한 스타일)
             Positioned(
               bottom: 2,
               left: 0,
@@ -430,162 +413,420 @@ class _PlanCalendarSectionState extends State<PlanCalendarSection> {
                     : const BoxDecoration(color: Colors.transparent),
                 child: Center(
                   child: Text(
-                    day,
+                    '${date.day}',
                     style: TextStyle(
                       fontSize: 11,
-                      fontWeight: FontWeight.w400,
-                      color: isToday
-                          ? Colors.white
-                          : (isSelected ? Colors.white : textColor),
+                      fontWeight: fontWeight,
+                      color: textColor,
                       fontFamily: 'Pretendard',
                     ),
                   ),
                 ),
               ),
             ),
-            // Event indicators를 상단에 배치 (항상 최상단 레이어)
-            if (isCurrentMonth)
-              Positioned(
-                top: 1,
-                left: 0,
-                right: 0,
-                child: _buildEventIndicators(
-                  int.parse(day),
-                  forceWhiteText: false,
-                ),
-              ),
           ],
+        ),
+      ),
+    );
+
+    return _CalendarDayCell(
+      date: date,
+      isCurrentMonth: isCurrentMonth,
+      child: child,
+    );
+  }
+
+  Widget _buildWeekRow(
+    List<_CalendarDayCell> days,
+    List<Map<String, dynamic>> events,
+  ) {
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final double rowWidth = constraints.maxWidth;
+        final double cellWidth = rowWidth / days.length;
+        final segments = _generateWeekSegments(days, events);
+        final overlay = _buildWeekOverlay(segments, cellWidth);
+
+        return SizedBox(
+          height: 74,
+          child: Stack(
+            clipBehavior: Clip.none,
+            children: [
+              Row(
+                children: days
+                    .map(
+                      (day) => Expanded(
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(horizontal: 1),
+                          child: day.child,
+                        ),
+                      ),
+                    )
+                    .toList(),
+              ),
+              overlay,
+            ],
+          ),
+        );
+      },
+    );
+  }
+
+  Widget _buildWeekOverlay(List<_WeekEventSegment> segments, double cellWidth) {
+    if (segments.isEmpty) {
+      return const SizedBox.shrink();
+    }
+
+    const double chipHeight = 12;
+    const double rowSpacing = 14;
+    const double horizontalPadding = 1;
+    const int daysPerWeek = 7;
+    final double cellContentWidth = cellWidth - horizontalPadding * 2;
+
+    final children = <Widget>[];
+    int maxRow = 0;
+
+    for (final segment in segments) {
+      final int span = segment.endIndex - segment.startIndex + 1;
+      double left =
+          segment.startIndex * cellWidth +
+          (segment.extendsLeft ? 0 : horizontalPadding);
+      double width =
+          cellContentWidth * span + horizontalPadding * 2 * (span - 1);
+
+      if (segment.extendsLeft) {
+        left = max(0, segment.startIndex * cellWidth);
+        width += horizontalPadding;
+      }
+
+      if (segment.extendsRight && segment.endIndex < 6) {
+        width += horizontalPadding;
+      }
+
+      if (segment.extendsRight && segment.endIndex == 6) {
+        width += horizontalPadding;
+      }
+
+      final double maxWidth = cellWidth * daysPerWeek;
+      width = min(width, maxWidth - left);
+      if (width < 0) {
+        width = 0;
+      }
+
+      final double top = 1 + segment.row * rowSpacing;
+      children.add(
+        Positioned(
+          left: left,
+          top: top,
+          width: width,
+          height: chipHeight,
+          child: Container(
+            decoration: BoxDecoration(
+              color: _getEventColor(segment.event).withOpacity(0.3),
+              borderRadius: BorderRadius.horizontal(
+                left: Radius.circular(segment.extendsLeft ? 0 : 6),
+                right: Radius.circular(segment.extendsRight ? 0 : 6),
+              ),
+            ),
+            padding: const EdgeInsets.symmetric(horizontal: 6),
+            alignment: Alignment.centerLeft,
+            child: segment.showLabel
+                ? Text(
+                    segment.event['title'] ?? '',
+                    style: const TextStyle(
+                      fontSize: 8,
+                      color: Colors.black87,
+                      fontWeight: FontWeight.w500,
+                    ),
+                    overflow: TextOverflow.ellipsis,
+                  )
+                : null,
+          ),
+        ),
+      );
+      maxRow = max(maxRow, segment.row);
+    }
+
+    final double requiredHeight = (maxRow + 1) * rowSpacing + 16;
+
+    return Positioned.fill(
+      child: IgnorePointer(
+        child: SizedBox(
+          height: requiredHeight,
+          child: Stack(clipBehavior: Clip.none, children: children),
         ),
       ),
     );
   }
 
-  Widget _buildEventIndicators(int day, {bool forceWhiteText = false}) {
-    final targetDate = DateTime(
-      widget.focusedDay.year,
-      widget.focusedDay.month,
-      day,
-    );
-    // formatted string not used
+  List<_WeekEventSegment> _generateWeekSegments(
+    List<_CalendarDayCell> days,
+    List<Map<String, dynamic>> events,
+  ) {
+    final List<_WeekEventCandidate> candidates = [];
 
-    return StreamBuilder(
-      stream: FirebaseFirestore.instance
-          .collection('plans')
-          .where('uid', isEqualTo: FirebaseAuth.instance.currentUser?.uid)
-          .snapshots(),
-      builder: (context, snapshot) {
-        if (snapshot.hasData) {
-          final plans = snapshot.data!.docs;
-          final dayEvents = <Map<String, dynamic>>[];
-
-          for (var doc in plans) {
-            final Map<String, dynamic> plan = doc.data();
-
-            // 반복 일정인 경우 dates 리스트 확인
-            if (plan['dates'] != null) {
-              final dates = (plan['dates'] as List)
-                  .map((dateStr) => DateTime.tryParse(dateStr))
-                  .where((date) => date != null)
-                  .map((date) => DateTime(date!.year, date.month, date.day))
-                  .toList();
-
-              final dayOnly = DateTime(
-                targetDate.year,
-                targetDate.month,
-                targetDate.day,
-              );
-              if (dates.any(
-                (date) =>
-                    date.year == dayOnly.year &&
-                    date.month == dayOnly.month &&
-                    date.day == dayOnly.day,
-              )) {
-                dayEvents.add(plan);
-              }
-            } else {
-              // 단일 일정인 경우 기존 로직 사용
-              final start = plan['start'] != null
-                  ? DateTime.tryParse(plan['start'])
-                  : null;
-              final end = plan['end'] != null
-                  ? DateTime.tryParse(plan['end'])
-                  : null;
-
-              if (start != null && end != null) {
-                final dayOnly = DateTime(
-                  targetDate.year,
-                  targetDate.month,
-                  targetDate.day,
-                );
-                final startOnly = DateTime(start.year, start.month, start.day);
-                final endOnly = DateTime(end.year, end.month, end.day);
-
-                if (!dayOnly.isBefore(startOnly) && !dayOnly.isAfter(endOnly)) {
-                  dayEvents.add(plan);
-                }
-              }
-            }
-          }
-
-          if (dayEvents.isNotEmpty) {
-            // 긴 일정이 상단, 같은 길이면 오래된 일정 우선(새 일정은 하단)
-            dayEvents.sort((a, b) {
-              final int lenA = _computeEventSpanDays(a);
-              final int lenB = _computeEventSpanDays(b);
-              if (lenA != lenB) {
-                return lenB.compareTo(lenA); // Longer first
-              }
-              final DateTime createdA = _extractCreatedAt(a);
-              final DateTime createdB = _extractCreatedAt(b);
-              return createdA.compareTo(createdB); // Older first
-            });
-            return Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              mainAxisAlignment: MainAxisAlignment.start,
-              children: [
-                ...dayEvents
-                    .take(3)
-                    .map(
-                      (event) => Container(
-                        margin: EdgeInsets.symmetric(vertical: 1),
-                        width: double.infinity,
-                        height: 12,
-                        child: Container(
-                          decoration: BoxDecoration(
-                            color: _getEventColor(event).withOpacity(0.3),
-                          ),
-                          child: Stack(
-                            children: [
-                              Positioned(
-                                left: 4,
-                                top: -1,
-                                bottom: 0,
-                                child: Center(
-                                  child: Text(
-                                    event['title'] ?? '',
-                                    style: TextStyle(
-                                      fontSize: 8,
-                                      color: Colors.black87,
-                                      fontWeight: FontWeight.w500,
-                                    ),
-                                    overflow: TextOverflow.ellipsis,
-                                    textAlign: TextAlign.left,
-                                  ),
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
-                      ),
-                    ),
-                // Removed +N overflow indicator per request
-              ],
-            );
-          }
+    for (final event in events) {
+      final List<int> indices = [];
+      for (int i = 0; i < days.length; i++) {
+        if (!days[i].isCurrentMonth) {
+          continue;
         }
-        return SizedBox.shrink();
-      },
+        if (_eventOccursOnDay(event, days[i].date)) {
+          indices.add(i);
+        }
+      }
+
+      if (indices.isEmpty) {
+        continue;
+      }
+
+      int cursor = 0;
+      while (cursor < indices.length) {
+        int endCursor = cursor;
+        while (endCursor + 1 < indices.length &&
+            indices[endCursor + 1] == indices[endCursor] + 1) {
+          endCursor++;
+        }
+
+        final int startIndex = indices[cursor];
+        final int endIndex = indices[endCursor];
+        final DateTime startDate = days[startIndex].date;
+        final DateTime endDate = days[endIndex].date;
+        final DateTime previousDate = startDate.subtract(
+          const Duration(days: 1),
+        );
+        final DateTime nextDate = endDate.add(const Duration(days: 1));
+
+        final bool extendsLeft = _eventOccursOnDay(event, previousDate);
+        final bool extendsRight = _eventOccursOnDay(event, nextDate);
+
+        final bool previousVisible = days.any(
+          (day) =>
+              day.isCurrentMonth &&
+              day.date.year == previousDate.year &&
+              day.date.month == previousDate.month &&
+              day.date.day == previousDate.day,
+        );
+
+        final bool isEventStart = _isEventStartDay(event, startDate);
+        final bool isNewWeekStart = startDate.weekday == DateTime.monday;
+        final bool showLabel =
+            isEventStart || !previousVisible || isNewWeekStart;
+
+        candidates.add(
+          _WeekEventCandidate(
+            event: event,
+            startIndex: startIndex,
+            endIndex: endIndex,
+            startDate: startDate,
+            extendsLeft: extendsLeft,
+            extendsRight: extendsRight,
+            showLabel: showLabel,
+            absoluteStart: _eventStartDateTime(event),
+          ),
+        );
+
+        cursor = endCursor + 1;
+      }
+    }
+
+    candidates.sort((a, b) {
+      if (a.isMultiSegment != b.isMultiSegment) {
+        return a.isMultiSegment ? -1 : 1;
+      }
+      if (a.isMultiSegment && b.isMultiSegment) {
+        final int spanDiff = b.span.compareTo(a.span);
+        if (spanDiff != 0) {
+          return spanDiff;
+        }
+      }
+      final DateTime aStart = a.absoluteStart ?? a.startDate;
+      final DateTime bStart = b.absoluteStart ?? b.startDate;
+      final int timeCompare = aStart.compareTo(bStart);
+      if (timeCompare != 0) {
+        return timeCompare;
+      }
+      return _extractCreatedAt(a.event).compareTo(_extractCreatedAt(b.event));
+    });
+
+    final List<List<bool>> occupancy = List.generate(
+      3,
+      (_) => List<bool>.filled(days.length, false),
     );
+    final List<_WeekEventSegment> segments = [];
+
+    for (final candidate in candidates) {
+      final int? rowIndex = _findAvailableRow(
+        occupancy,
+        candidate.startIndex,
+        candidate.endIndex,
+      );
+
+      if (rowIndex == null) {
+        continue;
+      }
+
+      _markRangeOccupied(
+        occupancy[rowIndex],
+        candidate.startIndex,
+        candidate.endIndex,
+      );
+
+      segments.add(
+        _WeekEventSegment(
+          event: candidate.event,
+          row: rowIndex,
+          startIndex: candidate.startIndex,
+          endIndex: candidate.endIndex,
+          extendsLeft: candidate.extendsLeft,
+          extendsRight: candidate.extendsRight,
+          showLabel: candidate.showLabel,
+        ),
+      );
+    }
+
+    return segments;
+  }
+
+  int? _findAvailableRow(List<List<bool>> occupancy, int start, int end) {
+    for (int row = 0; row < occupancy.length; row++) {
+      bool available = true;
+      for (int col = start; col <= end; col++) {
+        if (occupancy[row][col]) {
+          available = false;
+          break;
+        }
+      }
+      if (available) {
+        return row;
+      }
+    }
+    return null;
+  }
+
+  void _markRangeOccupied(List<bool> rowOccupancy, int start, int end) {
+    for (int col = start; col <= end; col++) {
+      rowOccupancy[col] = true;
+    }
+  }
+
+  DateTime? _extractEventDate(dynamic value) {
+    if (value == null) {
+      return null;
+    }
+    try {
+      if (value.toString().contains('Timestamp')) {
+        final dynamic date = value.toDate();
+        if (date is DateTime) {
+          return date;
+        }
+      }
+    } catch (_) {}
+    if (value is int) {
+      return DateTime.fromMillisecondsSinceEpoch(value);
+    }
+    if (value is String) {
+      return DateTime.tryParse(value);
+    }
+    if (value is DateTime) {
+      return value;
+    }
+    return null;
+  }
+
+  DateTime? _eventStartDate(Map<String, dynamic> event) {
+    final dynamic value = event['start'];
+    final DateTime? dateTime = _extractEventDate(value);
+    if (dateTime == null) {
+      return null;
+    }
+    return DateTime(dateTime.year, dateTime.month, dateTime.day);
+  }
+
+  DateTime? _eventEndDate(Map<String, dynamic> event) {
+    final dynamic value = event['end'];
+    final DateTime? dateTime = _extractEventDate(value);
+    if (dateTime == null) {
+      return null;
+    }
+    return DateTime(dateTime.year, dateTime.month, dateTime.day);
+  }
+
+  bool _eventOccursOnDay(Map<String, dynamic> event, DateTime day) {
+    final DateTime dayOnly = DateTime(day.year, day.month, day.day);
+
+    if (event['dates'] != null) {
+      return (event['dates'] as List)
+          .map((dateStr) => DateTime.tryParse(dateStr))
+          .where((parsed) => parsed != null)
+          .map((parsed) => DateTime(parsed!.year, parsed.month, parsed.day))
+          .contains(dayOnly);
+    }
+
+    final DateTime? start = _eventStartDate(event);
+    final DateTime? end = _eventEndDate(event);
+    if (start == null || end == null) {
+      return false;
+    }
+    return !dayOnly.isBefore(start) && !dayOnly.isAfter(end);
+  }
+
+  bool _isEventStartDay(Map<String, dynamic> event, DateTime day) {
+    if (event['dates'] != null) {
+      final parsedDates = (event['dates'] as List)
+          .map((dateStr) => DateTime.tryParse(dateStr))
+          .where((parsed) => parsed != null)
+          .map((parsed) => DateTime(parsed!.year, parsed.month, parsed.day))
+          .toList();
+      if (parsedDates.isEmpty) {
+        return true;
+      }
+      parsedDates.sort();
+      return parsedDates.first == DateTime(day.year, day.month, day.day);
+    }
+
+    final DateTime? start = _eventStartDate(event);
+    if (start == null) {
+      return true;
+    }
+    return DateTime(day.year, day.month, day.day) == start;
+  }
+
+  DateTime? _eventStartDateTime(Map<String, dynamic> event) {
+    final dynamic rawStart = event['start'];
+
+    try {
+      if (rawStart != null && rawStart.toString().contains('Timestamp')) {
+        final dynamic date = rawStart.toDate();
+        if (date is DateTime) {
+          return date;
+        }
+      }
+    } catch (_) {}
+
+    if (rawStart is String) {
+      return DateTime.tryParse(rawStart);
+    }
+    if (rawStart is DateTime) {
+      return rawStart;
+    }
+    if (rawStart is int) {
+      return DateTime.fromMillisecondsSinceEpoch(rawStart);
+    }
+
+    if (event['dates'] != null) {
+      final parsedDates = (event['dates'] as List)
+          .map((dateStr) => DateTime.tryParse(dateStr))
+          .where((parsed) => parsed != null)
+          .map((parsed) => parsed!)
+          .toList();
+      if (parsedDates.isNotEmpty) {
+        parsedDates.sort();
+        return parsedDates.first;
+      }
+    }
+
+    return null;
   }
 }
 
@@ -614,4 +855,62 @@ class _WeekdayLabel extends StatelessWidget {
       ),
     );
   }
+}
+
+class _CalendarDayCell {
+  final DateTime date;
+  final bool isCurrentMonth;
+  final Widget child;
+
+  _CalendarDayCell({
+    required this.date,
+    required this.isCurrentMonth,
+    required this.child,
+  });
+}
+
+class _WeekEventSegment {
+  final Map<String, dynamic> event;
+  final int row;
+  final int startIndex;
+  final int endIndex;
+  final bool extendsLeft;
+  final bool extendsRight;
+  final bool showLabel;
+
+  _WeekEventSegment({
+    required this.event,
+    required this.row,
+    required this.startIndex,
+    required this.endIndex,
+    required this.extendsLeft,
+    required this.extendsRight,
+    required this.showLabel,
+  });
+}
+
+class _WeekEventCandidate {
+  final Map<String, dynamic> event;
+  final int startIndex;
+  final int endIndex;
+  final DateTime startDate;
+  final bool extendsLeft;
+  final bool extendsRight;
+  final bool showLabel;
+  final DateTime? absoluteStart;
+
+  _WeekEventCandidate({
+    required this.event,
+    required this.startIndex,
+    required this.endIndex,
+    required this.startDate,
+    required this.extendsLeft,
+    required this.extendsRight,
+    required this.showLabel,
+    required this.absoluteStart,
+  });
+
+  int get span => endIndex - startIndex + 1;
+
+  bool get isMultiSegment => span > 1 || extendsLeft || extendsRight;
 }

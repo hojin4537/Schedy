@@ -134,6 +134,7 @@ class TodoDatetimeEditViewModel extends ChangeNotifier {
               'categoryId': todo.categoryId,
               'categoryName': todo.categoryName,
               'categoryColor': todo.categoryColor,
+              'deadline': todo.time,
               'time': todo.time,
               'memo': todo.memo,
               'createdAt': FieldValue.serverTimestamp(),

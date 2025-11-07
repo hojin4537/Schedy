@@ -1,6 +1,5 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
-import 'package:flutter_svg/flutter_svg.dart';
 import '../../viewmodels/todo/todo_list_viewmodel.dart';
 import '../../models/todo/todo_list_item_model.dart';
 import 'todo_bottom_sheet_view.dart';
@@ -9,19 +8,21 @@ class TodoItemView extends StatelessWidget {
   final TodoListItemModel todo;
   final String docId;
   final DateTime selectedDate;
+  final VoidCallback? onLongPress;
 
   const TodoItemView({
     super.key,
     required this.todo,
     required this.docId,
     required this.selectedDate,
+    this.onLongPress,
   });
 
   @override
   Widget build(BuildContext context) {
     final isDone = todo.isDone;
     final String memo = todo.memo?.trim() ?? '';
-    final bool hasTime = todo.hasTime;
+    final bool hasDeadline = todo.hasDeadline;
 
     return GestureDetector(
       onTap: () {
@@ -40,6 +41,7 @@ class TodoItemView extends StatelessWidget {
           ),
         );
       },
+      onLongPress: onLongPress,
       child: Container(
         padding: EdgeInsets.symmetric(horizontal: 24),
         height: 60,
@@ -139,9 +141,9 @@ class TodoItemView extends StatelessWidget {
                             ),
                           ),
                           // Time - 피그마 스타일: text-[14px] Pretendard:Regular
-                          if (hasTime)
+                          if (hasDeadline)
                             Text(
-                              todo.time ?? '',
+                              todo.deadline ?? '',
                               style: TextStyle(
                                 fontFamily: 'Pretendard',
                                 fontSize: 14,

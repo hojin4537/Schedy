@@ -65,12 +65,12 @@ class TodoListViewModel extends ChangeNotifier {
 
           return isSameDate && isSameCategory;
         })
-        .map((doc) {
-          return TodoListItemModel.fromMap(
+        .map(
+          (doc) => TodoListItemModel.fromMap(
             doc.data() as Map<String, dynamic>,
             doc.id,
-          );
-        })
+          ),
+        )
         .toList();
   }
 
@@ -91,9 +91,34 @@ class TodoListViewModel extends ChangeNotifier {
       'date': todo.date,
       'categoryId': todo.categoryId,
       'memo': todo.memo,
-      'time': todo.time,
+      'deadline': todo.deadline,
+      'time': todo.deadline,
       'isDone': todo.isDone,
       'uid': todo.uid,
+      'manualOrder': todo.manualOrder,
+      'createdAt': todo.createdAt?.toIso8601String(),
+      'manualOrderLocked': todo.manualOrderLocked,
     };
+  }
+
+  Future<void> updateManualOrder(List<TodoListItemModel> orderedTodos) async {
+    final uid = _auth.currentUser?.uid;
+    if (uid == null) return;
+
+    try {
+      final batch = _firestore.batch();
+      for (int index = 0; index < orderedTodos.length; index++) {
+        final todo = orderedTodos[index];
+        final docRef = _firestore.collection('todos').doc(todo.id);
+        batch.update(docRef, {
+          'manualOrder': index.toDouble(),
+          'manualOrderLocked': true,
+        });
+      }
+      await batch.commit();
+    } catch (e) {
+      debugPrint('할일 정렬 순서 업데이트 실패: $e');
+      rethrow;
+    }
   }
 }

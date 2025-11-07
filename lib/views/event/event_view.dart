@@ -178,31 +178,56 @@ class _EventViewState extends State<EventView> {
             );
 
             try {
-              // 자연어 파싱 결과를 활용하여 일정 생성
+              // 로컬 단계형 입력을 우선 사용: parsedResult가 있으면 그 값을 직접 저장 경로로 전달
               if (parsedResult != null) {
-                print('파싱된 결과로 일정 생성: $parsedResult');
-                print('사용할 카테고리 ID: $categoryId');
+                // Debug: raw parsedResult
+                print('[EventView] parsedResult: ' + parsedResult.toString());
+                final localStartDate =
+                    (parsedResult['start'] ?? parsedResult['startDate'])
+                        ?.toString() ??
+                    selectedDay.toIso8601String();
+                final localEndDate =
+                    (parsedResult['end'] ?? parsedResult['endDate'])
+                        ?.toString() ??
+                    localStartDate;
+                final localStartTime = parsedResult['startTime']?.toString();
+                final localEndTime = parsedResult['endTime']?.toString();
+                print(
+                  '[EventView] times raw: startTime=$localStartTime, endTime=$localEndTime',
+                );
 
-                // ViewModel의 메서드를 사용하여 이벤트 결과 변환
-                final eventResult = await _creationViewModel
-                    .convertToEventResult(
-                      parsedResult,
-                      selectedDay,
-                      text,
-                      categoryId,
-                    );
+                DateTime start = _combineDateTime(
+                  localStartDate,
+                  localStartTime,
+                );
+                DateTime end = _combineDateTime(
+                  localEndDate,
+                  localEndTime ?? '01:00',
+                );
 
-                print('변환된 eventResult: $eventResult');
-                await _viewModel.saveFromResult(eventResult);
+                // Debug: combined datetimes
+                print('[EventView] Combined start=$start, end=$end');
+
+                final result = {
+                  'title': parsedResult['title'] ?? text,
+                  'start': start,
+                  'end': end,
+                  'memo': '',
+                  'repeat': parsedResult['repeat'],
+                  'allDay': (localStartTime == null && localEndTime == null)
+                      ? true
+                      : false,
+                  'hasTime': (localStartTime != null || localEndTime != null),
+                  'categoryId': categoryId,
+                };
+                print(
+                  '[EventView] Final result before save: ' + result.toString(),
+                );
+                await _viewModel.saveFromResult(result);
               } else {
-                // 파싱 결과가 없으면 기본 텍스트로 일정 생성
-                print('파싱 결과 없음, 기본 텍스트 사용');
-                print('사용할 카테고리 ID: $categoryId');
-
                 final result = await _creationViewModel
                     .createDefaultEventResult(text, selectedDay, categoryId);
-
-                print('생성된 result: $result');
+                print('[EventView] Default result: ' + result.toString());
                 await _viewModel.saveFromResult(result);
               }
 
@@ -220,6 +245,21 @@ class _EventViewState extends State<EventView> {
         );
       },
     );
+  }
+
+  DateTime _combineDateTime(String dateIso, String? hhmm) {
+    try {
+      final date = DateTime.parse(dateIso);
+      if (hhmm == null) {
+        return DateTime(date.year, date.month, date.day);
+      }
+      final parts = hhmm.split(':');
+      final h = int.parse(parts[0]);
+      final m = int.parse(parts[1]);
+      return DateTime(date.year, date.month, date.day, h, m);
+    } catch (_) {
+      return DateTime.parse(dateIso);
+    }
   }
 
   /// 성공 메시지 표시

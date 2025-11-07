@@ -64,9 +64,19 @@ class TodoViewModel extends ChangeNotifier {
   }
 
   // 할일 추가
-  Future<void> addTodo(String text, String? categoryId, DateTime date) async {
+  Future<void> addTodo(
+    String text,
+    String? categoryId,
+    DateTime date, {
+    String? deadline,
+  }) async {
     try {
-      await addTodoWithCategory(text, categoryId, date);
+      await addTodoWithCategory(
+        text,
+        categoryId,
+        date,
+        deadline: deadline,
+      );
       notifyListeners();
     } catch (e) {
       print('할일 추가 실패: $e');
@@ -78,8 +88,9 @@ class TodoViewModel extends ChangeNotifier {
   Future<void> addTodoWithCategory(
     String text,
     String? categoryId,
-    DateTime date,
-  ) async {
+    DateTime date, {
+    String? deadline,
+  }) async {
     try {
       final user = FirebaseAuth.instance.currentUser;
       if (user == null) throw Exception('사용자가 로그인되지 않았습니다');
@@ -92,6 +103,8 @@ class TodoViewModel extends ChangeNotifier {
         'createdAt': FieldValue.serverTimestamp(),
         // 스트림/쿼리와 일치하도록 'uid' 필드 사용
         'uid': user.uid,
+        'deadline': deadline,
+        'time': deadline,
       });
     } catch (e) {
       print('할일 추가 실패: $e');

@@ -62,15 +62,20 @@ class EventCreationViewModel extends ChangeNotifier {
       bool hasTime = true;
 
       try {
-        // start 날짜 파싱
+        // 인라인 편집 결과 키(startDate/endDate)를 우선 고려
         final startDate =
-            parsedResult['start'] ?? selectedDay.toIso8601String();
-        final startTime = parsedResult['startTime'] ?? '00:00';
-        startDateTime = _parseDateTimeWithTime(startDate, startTime);
+            (parsedResult['start'] ?? parsedResult['startDate'])?.toString() ??
+            selectedDay.toIso8601String();
+        final endDate =
+            (parsedResult['end'] ?? parsedResult['endDate'])?.toString() ??
+            startDate;
+        final String? startTimeRaw = parsedResult['startTime']?.toString();
+        final String? endTimeRaw = parsedResult['endTime']?.toString();
 
-        // end 날짜 파싱 (반복 일정인 경우 시작일 + 1년으로 설정)
-        final endDate = parsedResult['end'] ?? startDate;
-        final endTime = parsedResult['endTime'] ?? '01:00';
+        final startTime = startTimeRaw ?? '00:00';
+        final endTime = endTimeRaw ?? '01:00';
+
+        startDateTime = _parseDateTimeWithTime(startDate, startTime);
         endDateTime = _parseDateTimeWithTime(endDate, endTime);
 
         // 시간과 날짜 정보가 없으면 하루종일로 처리
@@ -137,7 +142,9 @@ class EventCreationViewModel extends ChangeNotifier {
             isAllDay = false;
             hasTime = true;
           }
-        } else if (!hasUserSpecifiedTime) {
+        } else if (!hasUserSpecifiedTime &&
+            startTimeRaw == null &&
+            endTimeRaw == null) {
           // 날짜는 명시되었으나 시간만 없는 경우: 하루종일 처리
           isAllDay = true;
           hasTime = false;

@@ -1,8 +1,9 @@
 import 'package:flutter/material.dart';
+import '../../widgets/time_tagging_controller.dart';
 import '../../viewmodels/todo/todo_viewmodel.dart';
 
 class TodoInputBottomSheetView extends StatefulWidget {
-  final Future<void> Function(String, String?, DateTime) onSubmit;
+  final Future<void> Function(String, String?, DateTime, String?) onSubmit;
   final DateTime selectedDay;
   final String? selectedCategoryId;
 
@@ -19,7 +20,7 @@ class TodoInputBottomSheetView extends StatefulWidget {
 }
 
 class _TodoInputBottomSheetViewState extends State<TodoInputBottomSheetView> {
-  final TextEditingController _controller = TextEditingController();
+  final TimeTaggingController _controller = TimeTaggingController();
   final TodoViewModel _todoViewModel = TodoViewModel();
   bool _isSubmitting = false;
 
@@ -31,7 +32,10 @@ class _TodoInputBottomSheetViewState extends State<TodoInputBottomSheetView> {
   }
 
   Future<void> _handleSubmit() async {
-    final text = _controller.text.trim();
+    final todoData = _controller.todoData;
+    final text = todoData['text'] ?? '';
+    final time = todoData['time'];
+
     if (text.isEmpty || _isSubmitting) return;
 
     setState(() => _isSubmitting = true);
@@ -41,12 +45,14 @@ class _TodoInputBottomSheetViewState extends State<TodoInputBottomSheetView> {
         text,
         widget.selectedCategoryId,
         widget.selectedDay,
+        time,
       );
     } catch (e) {
       await widget.onSubmit(
         text,
         widget.selectedCategoryId,
         widget.selectedDay,
+        null,
       );
     } finally {
       if (mounted) setState(() => _isSubmitting = false);
@@ -88,7 +94,7 @@ class _TodoInputBottomSheetViewState extends State<TodoInputBottomSheetView> {
                         minLines: 1,
                         maxLines: 1,
                         decoration: InputDecoration(
-                          hintText: '할일을 입력하세요..',
+                          hintText: '예) 오후 3시 과제 제출',
                           hintStyle: const TextStyle(
                             fontFamily: 'Pretendard',
                             fontSize: 14,

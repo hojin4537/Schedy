@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import '../../../viewmodels/event/event_creation_viewmodel.dart';
 import '../../../viewmodels/todo/todo_category_viewmodel.dart';
 import '../../../models/category/category_model.dart';
+import '../../../widgets/time_tagging_controller.dart';
 
 class EventInputBottomSheetView extends StatefulWidget {
   final Future<void> Function(String, DateTime, String?, Map<String, dynamic>?)
@@ -20,12 +21,19 @@ class EventInputBottomSheetView extends StatefulWidget {
 }
 
 class _EventInputBottomSheetViewState extends State<EventInputBottomSheetView> {
-  final TextEditingController _controller = TextEditingController();
+  final TimeTaggingController _controller = TimeTaggingController();
   final EventCreationViewModel _viewModel = EventCreationViewModel();
   final TodoCategoryViewModel _categoryViewModel = TodoCategoryViewModel();
   bool _isSubmitting = false;
   String? _selectedCategoryId;
   List<CategoryModel> _categories = [];
+
+  // Step 1 -> Step 2 인라인 확장 상태
+  bool _isStep1Complete = false;
+  String _title = '';
+  String? _startTime; // HH:MM
+  String? _endTime; // HH:MM
+  DateTime? _endDate; // 선택된 날짜 기준 기본 동일일
 
   @override
   void initState() {
@@ -58,60 +66,108 @@ class _EventInputBottomSheetViewState extends State<EventInputBottomSheetView> {
   }
 
   Future<void> _handleSubmit() async {
-    final text = _controller.text.trim();
-    if (text.isEmpty || _isSubmitting) return;
+    if (_isSubmitting) return;
 
-    print('=== EventInputBottomSheetView _handleSubmit ===');
-    print(
-      '텍스트: $text, 날짜: ${widget.selectedDay} (타입: ${widget.selectedDay.runtimeType})',
-    );
-    print('선택된 카테고리 ID: $_selectedCategoryId');
+    // Step 1: 제목 + 시작시간 인식 단계
+    if (!_isStep1Complete) {
+      final data = _controller.todoData;
+      final text = (data['text'] ?? '').toString().trim();
+      final dynamic timeRaw = data['time'];
+      final String? time = timeRaw == null ? null : timeRaw.toString(); // HH:MM
 
+      if (text.isEmpty) return;
+
+      setState(() {
+        _title = text;
+        _startTime = time;
+        _endTime = _computeEndTime(time, const Duration(hours: 1));
+        _endDate = widget.selectedDay;
+        _isStep1Complete = true;
+      });
+      // Debug: Step1 extraction summary
+      // ignore: avoid_print
+      print(
+        '[EventInput] Step1 complete: title="$_title", startTime="$_startTime", endTime(default)="$_endTime", endDate="$_endDate"',
+      );
+      return;
+    }
+
+    // Step 2: 최종 제출
     setState(() => _isSubmitting = true);
-
     try {
-      // 자연어 파싱 시도
-      print('자연어 파싱 시작...');
-      final parseSuccess = await _viewModel.parseEventText(text);
-      print('파싱 결과: $parseSuccess');
+      final result = {
+        'title': _title,
+        'startDate': widget.selectedDay.toIso8601String(),
+        'endDate': (_endDate ?? widget.selectedDay).toIso8601String(),
+        'startTime': _startTime,
+        'endTime': _endTime,
+      };
 
-      if (parseSuccess && _viewModel.parsedResult != null) {
-        // 파싱된 결과로 일정 생성
-        final result = _viewModel.parsedResult!;
-        final title = result['title'] ?? text;
-        print('파싱된 결과 사용 - title: $title');
-        print('전달할 카테고리 ID: $_selectedCategoryId');
+      // Debug: Final payload before onSubmit
+      // ignore: avoid_print
+      print('[EventInput] onSubmit payload: ' + result.toString());
 
-        await widget.onSubmit(
-          title,
-          widget.selectedDay,
-          _selectedCategoryId,
-          result,
-        );
-      } else {
-        // 파싱 실패 시 기본 텍스트로 일정 생성
-        print('파싱 실패, 기본 텍스트 사용');
-        print('전달할 카테고리 ID: $_selectedCategoryId');
-
-        await widget.onSubmit(
-          text,
-          widget.selectedDay,
-          _selectedCategoryId,
-          null,
-        );
-      }
+      await widget.onSubmit(
+        _title,
+        widget.selectedDay,
+        _selectedCategoryId,
+        result,
+      );
     } catch (e) {
-      print('_handleSubmit 오류: $e (타입: ${e.runtimeType})');
-      // 에러 처리
-      if (mounted) {
-        ScaffoldMessenger.of(
-          context,
-        ).showSnackBar(SnackBar(content: Text('일정 생성에 실패했습니다: $e')));
-      }
+      if (!mounted) return;
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text('일정 생성에 실패했습니다: $e')));
     } finally {
-      if (mounted) {
-        setState(() => _isSubmitting = false);
-      }
+      if (mounted) setState(() => _isSubmitting = false);
+    }
+  }
+
+  String? _computeEndTime(String? startHHmm, Duration add) {
+    if (startHHmm == null || startHHmm.isEmpty) return null;
+    try {
+      final parts = startHHmm.split(':');
+      final h = int.parse(parts[0]);
+      final m = int.parse(parts[1]);
+      final base = DateTime(2024, 1, 1, h, m);
+      final end = base.add(add);
+      final hh = end.hour.toString().padLeft(2, '0');
+      final mm = end.minute.toString().padLeft(2, '0');
+      return '$hh:$mm';
+    } catch (_) {
+      return null;
+    }
+  }
+
+  Future<void> _pickEndTime() async {
+    final initial = _endTime ?? _startTime ?? '15:00';
+    final parts = initial.split(':');
+    final picked = await showTimePicker(
+      context: context,
+      initialTime: TimeOfDay(
+        hour: int.parse(parts[0]),
+        minute: int.parse(parts[1]),
+      ),
+    );
+    if (picked != null) {
+      setState(() {
+        _endTime =
+            '${picked.hour.toString().padLeft(2, '0')}:${picked.minute.toString().padLeft(2, '0')}';
+      });
+    }
+  }
+
+  Future<void> _pickEndDate() async {
+    final picked = await showDatePicker(
+      context: context,
+      initialDate: _endDate ?? widget.selectedDay,
+      firstDate: DateTime(widget.selectedDay.year - 1),
+      lastDate: DateTime(widget.selectedDay.year + 2),
+    );
+    if (picked != null) {
+      setState(() {
+        _endDate = DateTime(picked.year, picked.month, picked.day);
+      });
     }
   }
 
@@ -196,6 +252,84 @@ class _EventInputBottomSheetViewState extends State<EventInputBottomSheetView> {
                   ),
                 ),
               ],
+              // 인라인 Step 2: 종료 시간/날짜만 수정 (텍스트필드 위, 카테고리 바로 아래)
+              if (_isStep1Complete) ...[
+                Container(
+                  width: double.infinity,
+                  padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+                  child: Row(
+                    children: [
+                      // 종료 시간
+                      GestureDetector(
+                        onTap: _pickEndTime,
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 10,
+                            vertical: 6,
+                          ),
+                          decoration: BoxDecoration(
+                            color: Colors.orange[50],
+                            borderRadius: BorderRadius.circular(10),
+                            border: Border.all(color: const Color(0xFFFFE0B2)),
+                          ),
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              const Text('종료 '),
+                              Text(
+                                _endTime ?? '-',
+                                style: const TextStyle(
+                                  fontWeight: FontWeight.w700,
+                                ),
+                              ),
+                              const SizedBox(width: 6),
+                              const Icon(
+                                Icons.edit,
+                                size: 14,
+                                color: Colors.orange,
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      // 종료 날짜
+                      GestureDetector(
+                        onTap: _pickEndDate,
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 10,
+                            vertical: 6,
+                          ),
+                          decoration: BoxDecoration(
+                            color: Colors.green[50],
+                            borderRadius: BorderRadius.circular(10),
+                            border: Border.all(color: const Color(0xFFC8E6C9)),
+                          ),
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              const Text('날짜 '),
+                              Text(
+                                _formatDate(_endDate ?? widget.selectedDay),
+                                style: const TextStyle(
+                                  fontWeight: FontWeight.w700,
+                                ),
+                              ),
+                              const SizedBox(width: 6),
+                              const Icon(
+                                Icons.edit_calendar,
+                                size: 14,
+                                color: Colors.green,
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
               // 텍스트 입력 영역 (기존 패딩 유지)
               Container(
                 padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
@@ -218,7 +352,9 @@ class _EventInputBottomSheetViewState extends State<EventInputBottomSheetView> {
                           minLines: 1,
                           maxLines: 1,
                           decoration: InputDecoration(
-                            hintText: 'AI로 일정을 생성하세요..',
+                            hintText: _isStep1Complete
+                                ? '필요 시 종료 시간/날짜를 아래에서 수정하세요'
+                                : '예) 오후 2시 회의',
                             hintStyle: const TextStyle(
                               fontFamily: 'Pretendard',
                               fontSize: 14,
@@ -269,12 +405,18 @@ class _EventInputBottomSheetViewState extends State<EventInputBottomSheetView> {
                                   color: Colors.white,
                                 ),
                               )
-                            : const Icon(Icons.arrow_upward, size: 18),
+                            : Icon(
+                                _isStep1Complete
+                                    ? Icons.check
+                                    : Icons.arrow_forward,
+                                size: 18,
+                              ),
                       ),
                     ),
                   ],
                 ),
               ),
+              // (하단) 중복 노출 제거됨
               // 로딩 상태 표시
               if (_viewModel.isLoading) ...[
                 Container(
@@ -319,10 +461,46 @@ class _EventInputBottomSheetViewState extends State<EventInputBottomSheetView> {
                   ),
                 ),
               ],
+              // 최종 액션 버튼 (Step2 완료 후 노출)
+              if (_isStep1Complete) ...[
+                Container(
+                  padding: const EdgeInsets.fromLTRB(16, 8, 16, 16),
+                  width: double.infinity,
+                  child: ElevatedButton(
+                    onPressed: _isSubmitting ? null : _handleSubmit,
+                    style: ElevatedButton.styleFrom(
+                      backgroundColor: Colors.black,
+                      foregroundColor: Colors.white,
+                      padding: const EdgeInsets.symmetric(vertical: 12),
+                    ),
+                    child: _isSubmitting
+                        ? const SizedBox(
+                            width: 18,
+                            height: 18,
+                            child: CircularProgressIndicator(
+                              strokeWidth: 2,
+                              color: Colors.white,
+                            ),
+                          )
+                        : const Text(
+                            '일정 생성',
+                            style: TextStyle(
+                              fontFamily: 'Pretendard',
+                              fontWeight: FontWeight.w700,
+                              fontSize: 15,
+                            ),
+                          ),
+                  ),
+                ),
+              ],
             ],
           ),
         ),
       ),
     );
+  }
+
+  String _formatDate(DateTime date) {
+    return '${date.year}.${date.month.toString().padLeft(2, '0')}.${date.day.toString().padLeft(2, '0')}';
   }
 }

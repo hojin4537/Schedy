@@ -28,7 +28,7 @@ class TodoDeleteInfoModel {
       isRoutine: map['isRoutine'] ?? false,
       routineId: map['routineId'],
       routineName: map['routineName'],
-      createdAt: map['createdAt']?.toDate(),
+      createdAt: _parseCreatedAt(map['createdAt']),
     );
   }
 
@@ -44,4 +44,31 @@ class TodoDeleteInfoModel {
   }
 
   bool get isRoutineTodo => isRoutine && routineId != null;
+
+  /// createdAt 필드를 안전하게 파싱하는 헬퍼 메서드
+  static DateTime? _parseCreatedAt(dynamic createdAt) {
+    if (createdAt == null) return null;
+
+    // Firestore Timestamp인 경우
+    if (createdAt.toString().contains('Timestamp')) {
+      return createdAt.toDate();
+    }
+
+    // String인 경우 DateTime으로 파싱 시도
+    if (createdAt is String) {
+      try {
+        return DateTime.parse(createdAt);
+      } catch (e) {
+        print('createdAt 파싱 오류: $createdAt, 오류: $e');
+        return null;
+      }
+    }
+
+    // DateTime인 경우 그대로 반환
+    if (createdAt is DateTime) {
+      return createdAt;
+    }
+
+    return null;
+  }
 }

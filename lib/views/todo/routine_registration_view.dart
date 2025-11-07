@@ -1602,7 +1602,7 @@ class _RoutineRegistrationPageState extends State<RoutineRegistrationPage> {
 
     // 각 날짜에 할일 생성
     final batch = FirebaseFirestore.instance.batch();
-    for (Map<String, dynamic> todoData in todoDates) {
+    for (final todoData in todoDates) {
       final DateTime date = todoData['date'] as DateTime;
       final TimeOfDay? time = todoData['time'] as TimeOfDay?;
 

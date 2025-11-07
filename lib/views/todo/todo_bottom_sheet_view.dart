@@ -335,7 +335,7 @@ class TodoBottomSheet extends StatelessWidget {
                             color: Colors.pink[400],
                             size: 22,
                           ),
-                          title: '시간 알림',
+                          title: '데드라인',
                           subtitle: '시간 설정하기',
                           onTap: () => TimeSelectionDialog.show(
                             context: context,
@@ -351,10 +351,7 @@ class TodoBottomSheet extends StatelessWidget {
                                     .doc(docId)
                                     .update({'time': timeString});
                                 if (context.mounted) {
-                                  CommonSnackBar.show(
-                                    context,
-                                    '시간 알림이 설정되었습니다',
-                                  );
+                                  CommonSnackBar.show(context, '데드라인이 설정되었습니다');
                                 }
                               } catch (e) {
                                 if (context.mounted) {

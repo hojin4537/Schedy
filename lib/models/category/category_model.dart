@@ -42,8 +42,8 @@ class CategoryModel {
       name: data['name'] as String? ?? '일반',
       color: tagColor,
       uid: data['uid'] as String? ?? '',
-      createdAt: data['createdAt']?.toDate(),
-      updatedAt: data['updatedAt']?.toDate(),
+      createdAt: _parseDateTime(data['createdAt']),
+      updatedAt: _parseDateTime(data['updatedAt']),
     );
   }
 
@@ -75,5 +75,32 @@ class CategoryModel {
       'categoryName': '일반',
       'categoryColor': 4288585374,
     };
+  }
+
+  /// DateTime 필드를 안전하게 파싱하는 헬퍼 메서드
+  static DateTime? _parseDateTime(dynamic dateTime) {
+    if (dateTime == null) return null;
+
+    // Firestore Timestamp인 경우
+    if (dateTime.toString().contains('Timestamp')) {
+      return dateTime.toDate();
+    }
+
+    // String인 경우 DateTime으로 파싱 시도
+    if (dateTime is String) {
+      try {
+        return DateTime.parse(dateTime);
+      } catch (e) {
+        print('DateTime 파싱 오류: $dateTime, 오류: $e');
+        return null;
+      }
+    }
+
+    // DateTime인 경우 그대로 반환
+    if (dateTime is DateTime) {
+      return dateTime;
+    }
+
+    return null;
   }
 }

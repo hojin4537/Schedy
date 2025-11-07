@@ -184,6 +184,7 @@ Future<void> savePlan({
   print('종료: $end');
   print('반복: $repeat');
   print('Repeat setting: $repeat'); // 디버깅용 로그
+  print('allDay: $allDay, hasTime: $hasTime');
 
   if (repeat != null) {
     // 반복 일정인 경우 - 날짜 리스트로 저장
@@ -234,6 +235,7 @@ Future<void> savePlan({
     if (categoryColor != null) data['categoryColor'] = categoryColor;
     if (allDay != null) data['allDay'] = allDay;
     if (hasTime != null) data['hasTime'] = hasTime;
+    print('[savePlan] final write payload (single): ' + data.toString());
     await firestore.collection('plans').add(data);
   }
 }
@@ -598,6 +600,7 @@ Future<void> saveParsedTodo({
       'categoryName': categoryName,
       'categoryColor': categoryColor,
       'time': time, // 시간 정보 저장
+      'deadline': time,
       'isDone': false, // 기존 필드명 사용
       'completed': false, // 새로운 필드명도 함께 저장
       'createdAt': Timestamp.now(),
